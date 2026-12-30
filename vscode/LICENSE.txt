@@ -1,0 +1,12 @@
+Liebreich ZeroMermaid Studio — Commercial Evaluation & Free-Core License
+
+Copyright (c) 2026 Liebreich Software (support@liebreichsoftware.com). All rights reserved.
+
+1. Free Core: Offline Mermaid preview, syntax/security linting, dark/light theme sync,
+   and raw SVG copy are free forever with zero login and zero AI popups.
+
+2. Paid Offline Pro Tiers (Stripe, Steuerbefreiung für Kleinunternehmer gemäß § 19 UStG.):
+   Capped batch SVG/HTML export, SQL/OpenAPI diagram generators, and headless SARIF CI
+   require a valid offline Ed25519 EdDSA JWT license (Team €79/yr, Org €249/yr).
+
+3. No Warranty: Provided "as is". Technical tooling only — not legal or consulting advice.

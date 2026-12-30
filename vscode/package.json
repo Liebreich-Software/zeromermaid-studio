@@ -1,0 +1,54 @@
+{
+  "name": "liebreich-zeromermaid-studio",
+  "displayName": "ZeroMermaid Studio — Offline Diagram Preview & ERD",
+  "description": "Zero-login, zero-AI-bloat, 100% offline Mermaid diagram preview, linter, Azure-DevOps/Confluence size-capped SVG/HTML export, SQL/OpenAPI to ERD & SARIF CI CLI.",
+  "version": "1.0.0",
+  "publisher": "liebreich-software",
+  "license": "SEE LICENSE IN LICENSE.txt",
+  "homepage": "https://liebreichsoftware.com/pricing/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Liebreich-Software/zeromermaid-studio.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Liebreich-Software/zeromermaid-studio/issues"
+  },
+  "icon": "marketplace/icon-256x256.png",
+  "categories": ["Visualization", "Other"],
+  "keywords": ["mermaid", "diagram", "flowchart", "sequence", "erd", "openapi", "sql", "markdown", "offline", "zero-login", "sarif"],
+  "engines": { "vscode": "^1.85.0", "node": ">=18.0.0" },
+  "activationEvents": [
+    "onLanguage:markdown",
+    "onCustomEditor:liebreich.zeromermaidViewer",
+    "onCommand:zeromermaid.preview",
+    "onCommand:zeromermaid.sqlToErd",
+    "onCommand:zeromermaid.openApiToDiagram",
+    "onCommand:zeromermaid.exportCapped",
+    "onCommand:zeromermaid.activateLicense"
+  ],
+  "main": "./src/extension.js",
+  "contributes": {
+    "languages": [{ "id": "mermaid", "extensions": [".mmd", ".mermaid"], "aliases": ["Mermaid"] }],
+    "customEditors": [{
+      "viewType": "liebreich.zeromermaidViewer",
+      "displayName": "ZeroMermaid Studio",
+      "selector": [{ "filenamePattern": "*.mmd" }, { "filenamePattern": "*.mermaid" }],
+      "priority": "option"
+    }],
+    "commands": [
+      { "command": "zeromermaid.preview", "title": "ZeroMermaid: Open Offline Preview" },
+      { "command": "zeromermaid.sqlToErd", "title": "ZeroMermaid: SQL DDL -> erDiagram (Team)" },
+      { "command": "zeromermaid.openApiToDiagram", "title": "ZeroMermaid: OpenAPI 3.x -> ERD / Sequence (Team)" },
+      { "command": "zeromermaid.exportCapped", "title": "ZeroMermaid: Export Size-Capped SVG / HTML (Team)" },
+      { "command": "zeromermaid.activateLicense", "title": "ZeroMermaid: Enter Offline Ed25519 License JWT" }
+    ],
+    "configuration": {
+      "title": "ZeroMermaid Studio",
+      "properties": {
+        "zeromermaid.licenseToken": { "type": "string", "default": "", "description": "Optional offline Ed25519 JWT (Team €79/yr, Org €249/yr). Free preview requires zero login." },
+        "zeromermaid.maxExportWidth": { "type": "number", "default": 1200, "minimum": 200, "maximum": 8000 },
+        "zeromermaid.maxExportHeight": { "type": "number", "default": 900, "minimum": 200, "maximum": 8000 }
+      }
+    }
+  }
+}

@@ -1,0 +1,4 @@
+d808c8b3837563b7c198ab3e6feea311cb0a87ea8bf05f51b7f6d2d372ccae93  vscode/liebreich-zeromermaid-studio-1.0.0.vsix
+0972550a8e0432ac252165d68147182a50f5ce0ee36c88fc5000105fe9e6749f  cli/zeromermaid-ci.js
+8f86316f4a039b8c4c21fb6ef773a82a20cca92f669e57e98818742d09ad77d9  vscode/marketplace/icon-256x256.png
+4decf633171a27970a5432aa0409114fe377e4fd41cef37f4c9ad57bfa1d2ad3  vscode/marketplace/preview-dashboard-1280x720.png
