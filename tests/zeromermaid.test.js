@@ -119,3 +119,85 @@ test("Headless zeromermaid-ci CLI batch lint, capped SVG export & SARIF 2.1.0", 
   assert.equal(JSON.parse(rBad.stdout).version, "2.1.0");
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test("S04 Regressions #9-#12: click XSS control bypass, open links, applySizeCap floor, OpenAPI $ref validation & cycle dedupe", () => {
+  // #9 ASCII control/whitespace/entity bypasses & all data:/vbscript:/javascript: schemes caught
+  const bypasses = [
+    'flowchart LR\n  A["x"]\n  click A "java\tscript:alert(1)"',
+    'flowchart LR\n  A["x"]\n  click A href "ja\nva\rscript:alert(1)"',
+    'flowchart LR\n  A["x"]\n  click A "vb\tscript:msgbox(1)"',
+    'flowchart LR\n  A["x"]\n  click A "data:image/svg+xml,<svg onload=alert(1)>"',
+    'flowchart LR\n  A["x"]\n  click A "java&#x09;script:alert(1)"',
+  ];
+  for (const src of bypasses) {
+    const l = lintMermaid(src);
+    assert.equal(l.valid, false, `expected invalid for ${JSON.stringify(src)}`);
+    assert.ok(l.findings.some((f) => f.ruleId === "ZM-XSS-CLICK-URI"), `missing ZM-XSS-CLICK-URI for ${JSON.stringify(src)}`);
+  }
+  assert.equal(lintMermaid('flowchart LR\n  A["x"]\n  click A "https://example.com"').valid, true);
+
+  // #10 Undirected flowchart links (---, ===, -.-) render nodes & non-arrow lines
+  const openSolid = renderMermaidToSvg("flowchart LR\n  A --- B");
+  assert.ok(openSolid.includes(">A<") && openSolid.includes(">B<"));
+  assert.ok(!openSolid.includes('marker-end="url(#arr)"'));
+  const openThick = renderMermaidToSvg("flowchart LR\n  A ===|pair| B");
+  assert.ok(openThick.includes(">A<") && openThick.includes(">B<") && openThick.includes('stroke-width="3"') && openThick.includes("pair"));
+  const openDash = renderMermaidToSvg("flowchart LR\n  A -.- B");
+  assert.ok(openDash.includes(">A<") && openDash.includes(">B<") && openDash.includes('stroke-dasharray="5 4"'));
+
+  // #11 applySizeCap never violates requested maxWidth / maxHeight
+  const c1 = applySizeCap(1000, 500, { maxWidth: 100, maxHeight: 100 });
+  assert.ok(c1.width <= 100 && c1.height <= 100, `got ${c1.width}x${c1.height}`);
+  assert.deepEqual(c1, { width: 100, height: 50 });
+  const c2 = applySizeCap(50, 40, { maxWidth: 60, maxHeight: 40 });
+  assert.ok(c2.width <= 60 && c2.height <= 40, `got ${c2.width}x${c2.height}`);
+  assert.deepEqual(applySizeCap(2000, 1000, { maxWidth: 1000, maxHeight: 400 }), { width: 800, height: 400 });
+
+  // #12 OpenAPI $ref validates against components.schemas and dedupes cyclic A <-> B pairs
+  const danglingErd = openApiToErDiagram({
+    components: {
+      schemas: {
+        Order: {
+          properties: {
+            missing: { $ref: "#/components/schemas/Missing" },
+            ext: { $ref: "https://evil.example/External.json#/components/schemas/Ext" },
+            customer: { $ref: "#/components/schemas/Customer" },
+          },
+        },
+        Customer: { properties: { id: { type: "string" } } },
+      },
+    },
+  });
+  assert.ok(!danglingErd.includes("Missing"), `dangling Missing emitted: ${danglingErd}`);
+  assert.ok(!danglingErd.includes("Ext"), `external Ext emitted: ${danglingErd}`);
+  assert.ok(danglingErd.includes("UNRESOLVED_REF missing"));
+  assert.ok(danglingErd.includes('Order ||--o{ Customer : "customer"'));
+
+  const cyclicErd = openApiToErDiagram({
+    components: {
+      schemas: {
+        A: { properties: { b: { $ref: "#/components/schemas/B" } } },
+        B: { properties: { a: { $ref: "#/components/schemas/A" } } },
+      },
+    },
+  });
+  const edges = cyclicErd.split("\n").filter((l) => l.includes("||--o{"));
+  assert.equal(edges.length, 1, `expected 1 normalized edge for A<->B cycle, got: ${edges}`);
+  assert.equal(edges[0].trim(), 'A ||--o{ B : "b"');
+
+  // Distinct multi-FK in same direction preserved
+  const multiFkErd = openApiToErDiagram({
+    components: {
+      schemas: {
+        Order: {
+          properties: {
+            billing: { $ref: "#/components/schemas/Address" },
+            shipping: { $ref: "#/components/schemas/Address" },
+          },
+        },
+        Address: { properties: { city: { type: "string" } } },
+      },
+    },
+  });
+  assert.equal(multiFkErd.split("\n").filter((l) => l.includes("||--o{")).length, 2);
+});

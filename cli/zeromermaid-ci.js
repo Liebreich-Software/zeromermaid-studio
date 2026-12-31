@@ -66,7 +66,7 @@ function main(argv) {
       $schema: "https://json.schemastore.org/sarif-2.1.0.json",
       version: "2.1.0",
       runs: [{
-        tool: { driver: { name: "ZeroMermaid Studio", version: "1.0.0", informationUri: "https://liebreichsoftware.com/pricing/" } },
+        tool: { driver: { name: "ZeroMermaid Studio", version: "1.0.1", informationUri: "https://liebreichsoftware.com/pricing/" } },
         results: allResults.map((r) => ({
           ruleId: r.ruleId,
           level: r.severity,

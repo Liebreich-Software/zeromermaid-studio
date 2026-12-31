@@ -2,7 +2,7 @@
   "name": "liebreich-zeromermaid-studio",
   "displayName": "ZeroMermaid Studio — Offline Diagram Preview & ERD",
   "description": "Zero-login, zero-AI-bloat, 100% offline Mermaid diagram preview, linter, Azure-DevOps/Confluence size-capped SVG/HTML export, SQL/OpenAPI to ERD & SARIF CI CLI.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "publisher": "liebreich-software",
   "license": "SEE LICENSE IN LICENSE.txt",
   "homepage": "https://liebreichsoftware.com/pricing/",

@@ -37,6 +37,41 @@ function extractMermaidBlocks(markdown) {
   return blocks;
 }
 
+function decodeHtmlNumericEntities(s) {
+  return String(s || "")
+    .replace(/&#x([0-9a-fA-F]+);?/g, (_m, hex) => {
+      const cp = parseInt(hex, 16);
+      return cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+    })
+    .replace(/&#(\d+);?/g, (_m, dec) => {
+      const cp = parseInt(dec, 10);
+      return cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+    });
+}
+
+function hasDangerousClickScheme(line) {
+  const m = String(line || "").match(/^\s*click\s+\S+([\s\S]*)$/i);
+  if (!m) return false;
+  let rest = m[1].trim();
+  // Strip optional Mermaid keyword (`href` or `call`)
+  rest = rest.replace(/^(?:href|call)\s+/i, "");
+  const candidates = [];
+  const tokenRe = /"([^"]*)"|'([^']*)'|(\S+)/g;
+  let tm;
+  while ((tm = tokenRe.exec(rest)) !== null) {
+    const val = tm[1] !== undefined ? tm[1] : tm[2] !== undefined ? tm[2] : tm[3];
+    if (val) candidates.push(val);
+  }
+  for (const raw of candidates) {
+    const decoded = decodeHtmlNumericEntities(raw);
+    for (const variant of [raw, decoded]) {
+      const norm = variant.replace(/[\x00-\x20\x7f]+/g, "").toLowerCase();
+      if (/^(?:javascript|vbscript|data):/.test(norm)) return true;
+    }
+  }
+  return false;
+}
+
 function lintMermaid(code, options) {
   const opts = options || {};
   const baseLine = opts.startLine || 1;
@@ -58,11 +93,23 @@ function lintMermaid(code, options) {
   const diagramType = hdr.split(/\s+/)[0];
 
   let subgraphDepth = 0;
-  for (const item of nonEmpty) {
+  const flaggedClickLines = new Set();
+  for (let idx = 0; idx < nonEmpty.length; idx++) {
+    const item = nonEmpty[idx];
     const t = item.text;
-    // Security rule: block javascript:/data: click URI injection
-    if (/^\s*click\s+\S+\s+(?:href\s+)?["']?\s*(?:javascript:|vbscript:|data:text\/html)/i.test(t)) {
-      findings.push({ ruleId: "ZM-XSS-CLICK-URI", severity: "error", line: item.line, message: "Unsafe javascript:/data: URI inside Mermaid click directive." });
+    // Security rule: strip ASCII control/whitespace before checking dangerous click URI schemes
+    let clickCandidate = t;
+    if (/^\s*click\s+\S+/i.test(t) && ((t.match(/(?<!\\)"/g) || []).length % 2 !== 0 || (t.match(/(?<!\\)'/g) || []).length % 2 !== 0)) {
+      for (let j = idx + 1; j < nonEmpty.length && j <= idx + 10; j++) {
+        clickCandidate += "\n" + nonEmpty[j].text;
+        const dq = (clickCandidate.match(/(?<!\\)"/g) || []).length;
+        const sq = (clickCandidate.match(/(?<!\\)'/g) || []).length;
+        if (dq % 2 === 0 && sq % 2 === 0) break;
+      }
+    }
+    if (!flaggedClickLines.has(item.line) && hasDangerousClickScheme(clickCandidate)) {
+      flaggedClickLines.add(item.line);
+      findings.push({ ruleId: "ZM-XSS-CLICK-URI", severity: "error", line: item.line, message: "Unsafe javascript:/vbscript:/data: URI inside Mermaid click directive." });
     }
     // Balance double quotes
     const quotes = (t.match(/(?<!\\)"/g) || []).length;
@@ -96,8 +143,8 @@ function getPalette(theme) {
 function applySizeCap(naturalW, naturalH, opts) {
   const maxW = opts && opts.maxWidth ? Number(opts.maxWidth) : 0;
   const maxH = opts && opts.maxHeight ? Number(opts.maxHeight) : 0;
-  let w = naturalW;
-  let h = naturalH;
+  let w = Math.max(120, Number(naturalW) || 120);
+  let h = Math.max(80, Number(naturalH) || 80);
   if (maxW > 0 && w > maxW) {
     const s = maxW / w;
     w = Math.round(w * s);
@@ -108,7 +155,9 @@ function applySizeCap(naturalW, naturalH, opts) {
     w = Math.round(w * s);
     h = Math.round(h * s);
   }
-  return { width: Math.max(120, w), height: Math.max(80, h) };
+  if (maxW > 0) w = Math.min(maxW, w);
+  if (maxH > 0) h = Math.min(maxH, h);
+  return { width: Math.max(1, w), height: Math.max(1, h) };
 }
 
 function parseFlowchart(lines) {
@@ -130,11 +179,20 @@ function parseFlowchart(lines) {
   for (const raw of lines.slice(1)) {
     const t = raw.trim();
     if (!t || t.startsWith("%%") || /^(?:subgraph|end|style|classDef|class|click)\b/i.test(t)) continue;
-    const em = t.match(/^(.+?)\s*(?:--+>|==+>|-.+->)\s*(?:\|([^|]+)\|\s*)?(.+)$/);
+    const em = t.match(/^(.+?)\s*(--+>|==+>|-\.+->|-{3,}|={3,}|-\.+-)\s*(?:\|([^|]+)\|\s*)?(.+)$/);
     if (em) {
+      const op = em[2];
       const src = parseNodeTok(em[1]);
-      const dst = parseNodeTok(em[3]);
-      if (src && dst) edges.push({ src, dst, label: (em[2] || "").trim() });
+      const dst = parseNodeTok(em[4]);
+      if (src && dst) {
+        edges.push({
+          src,
+          dst,
+          label: (em[3] || "").trim(),
+          directed: op.endsWith(">"),
+          style: op.includes(".") ? "dashed" : op.startsWith("=") ? "thick" : "solid",
+        });
+      }
     } else {
       parseNodeTok(t);
     }
@@ -168,7 +226,10 @@ function renderFlowchartSvg(lines, dir, opts, pal) {
     const x2 = horiz ? b.x : b.x + boxW / 2;
     const y2 = horiz ? b.y + boxH / 2 : b.y;
     const lbl = e.label ? `<text x="${(x1 + x2) / 2}" y="${(y1 + y2) / 2 - 5}" text-anchor="middle" font-size="10" fill="${pal.muted}" font-family="ui-sans-serif,system-ui">${escXml(e.label)}</text>` : "";
-    return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${pal.edge}" stroke-width="2" marker-end="url(#arr)"/>${lbl}`;
+    const strokeW = e.style === "thick" ? "3" : "2";
+    const dash = e.style === "dashed" ? ' stroke-dasharray="5 4"' : "";
+    const marker = e.directed === false ? "" : ' marker-end="url(#arr)"';
+    return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${pal.edge}" stroke-width="${strokeW}"${dash}${marker}/>${lbl}`;
   }).join("\n");
   const nodeSvg = ids.map((id) => {
     const c = coords.get(id);

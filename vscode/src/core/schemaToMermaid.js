@@ -62,13 +62,23 @@ function sqlDdlToErDiagram(sql) {
   return out.join("\n");
 }
 
+function resolveLocalSchemaRef(ref, schemaSet) {
+  const m = String(ref || "").match(/^#\/components\/schemas\/([^/]+)$/);
+  if (!m) return null;
+  const target = m[1].replace(/~1/g, "/").replace(/~0/g, "~");
+  return schemaSet.has(target) ? target : null;
+}
+
 function openApiToErDiagram(rawJson) {
   const doc = typeof rawJson === "string" ? parseJsonSafe(rawJson) : rawJson;
   const schemas = (doc && doc.components && doc.components.schemas) || {};
   const names = Object.keys(schemas);
   if (names.length === 0) throw new Error("no_openapi_schemas_found");
+  const schemaSet = new Set(names);
   const out = ["erDiagram"];
   const rels = [];
+  const emittedPairs = new Set();
+  const emittedSelf = new Set();
   for (const name of names) {
     const ent = sanitizeId(name);
     const props = (schemas[name] && schemas[name].properties) || {};
@@ -76,12 +86,33 @@ function openApiToErDiagram(rawJson) {
     for (const [pk, pv] of Object.entries(props)) {
       const prop = pv || {};
       const ref = prop.$ref || (prop.items && prop.items.$ref) || "";
+      const fieldId = sanitizeId(pk);
+      let unresolved = false;
       if (ref) {
-        const tgt = sanitizeId(String(ref).split("/").pop());
-        rels.push(`  ${ent} ||--o{ ${tgt} : "${sanitizeId(pk)}"`);
+        const resolved = resolveLocalSchemaRef(ref, schemaSet);
+        if (resolved) {
+          const tgt = sanitizeId(resolved);
+          if (ent === tgt) {
+            const selfKey = `${ent}:${fieldId}`;
+            if (!emittedSelf.has(selfKey)) {
+              emittedSelf.add(selfKey);
+              rels.push(`  ${ent} ||--o{ ${tgt} : "${fieldId}"`);
+            }
+          } else {
+            const reverseKey = `${tgt}->${ent}`;
+            const fwdKey = `${ent}->${tgt}`;
+            // Dedupe/normalize cyclic A <-> B pairs while preserving distinct multi-FKs in one direction
+            if (!emittedPairs.has(reverseKey)) {
+              emittedPairs.add(fwdKey);
+              rels.push(`  ${ent} ||--o{ ${tgt} : "${fieldId}"`);
+            }
+          }
+        } else {
+          unresolved = true;
+        }
       }
-      const pType = prop.type ? String(prop.type).toUpperCase() : (ref ? "REF" : "ANY");
-      out.push(`    ${pType} ${sanitizeId(pk)}`);
+      const pType = prop.type ? String(prop.type).toUpperCase() : (ref ? (unresolved ? "UNRESOLVED_REF" : "REF") : "ANY");
+      out.push(`    ${pType} ${fieldId}`);
     }
     out.push("  }");
   }
